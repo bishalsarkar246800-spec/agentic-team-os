@@ -1,32 +1,55 @@
+<div align="center">
+
 # AI Operating System for Teams (OS Teams)
 
-An intelligent, multi-tenant workspace platform that transforms unstructured product briefs and team chatter into directed dependency graphs, detects and propagates downstream schedule risks in real time, and executes human-approved agent remedial interventions.
+**Intelligent multi-tenant workspace that turns product briefs & team updates into live dependency graphs with real-time risk propagation and Human-in-the-Loop (HITL) agent actions.**
+
+[![Next.js](https://img.shields.io/badge/Next.js-14-000000?style=flat&logo=nextdotjs&logoColor=white)](https://nextjs.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688?style=flat&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![React Flow](https://img.shields.io/badge/Canvas-React%20Flow%2012-FF0072?style=flat)](https://reactflow.dev/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20pgvector-336791?style=flat&logo=postgresql&logoColor=white)](https://github.com/pgvector/pgvector)
+[![Redis](https://img.shields.io/badge/Redis-7%20Alpine-DC382D?style=flat&logo=redis&logoColor=white)](https://redis.io/)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat&logo=docker&logoColor=white)](https://www.docker.com/)
+
+</div>
 
 ---
 
-## 🏛 System Architecture
+## Overview & Key Features
+
+**AI Operating System for Teams** converts unstructured product briefs and team chatter into an interactive Directed Acyclic Graph (DAG) of tasks, automatically detects downstream schedule delays, and drafts remedial agent interventions gated behind human approval.
+
+- **Brief-to-DAG Decomposition (`/api/decompose`):** Parses product briefs into structured tasks and dependency edges (`backend/app/ai/decomposer.py`) laid out automatically on an interactive canvas.
+- **Interactive React Flow DAG Canvas (`@xyflow/react`):** Neo-Brutalist workspace UI (`GraphCanvas`, `TaskNode`, `MetricsBanner`) displaying live task health, critical paths, and delay propagation.
+- **NetworkX Risk Engine (`backend/app/graph/engine.py`):** Evaluates graph topology and propagates upstream schedule delays to all affected downstream descendants in real time.
+- **Semantic Event Ingestion (`/api/events/ingest`):** Analyzes incoming team updates (`event_analyzer.py`, `embeddings.py`) and broadcasts state changes over WebSockets + Redis Pub/Sub.
+- **Human-in-the-Loop (HITL) Action Approval (`/api/actions`):** Drafts remedial interventions surfaced in `ActionApprovalDrawer.tsx` so operators can explicitly approve or dismiss agent actions.
+
+---
+
+## Tech Stack & Architecture
 
 ```mermaid
 flowchart TD
     subgraph Client ["Frontend (Next.js 14 + React Flow)"]
         Canvas["Interactive DAG Canvas (@xyflow/react)"]
         Metrics["Top Metrics & Health Banner"]
-        Activity["Activity Feed & Mock Team Chat"]
+        Activity["Activity Feed & Team Chat"]
         Approval["HITL Action Approval Drawer"]
         WSClient["WebSocket Client Hook"]
     end
 
     subgraph API ["Backend (FastAPI)"]
         Decomp["/api/decompose (Brief Parser)"]
-        Ingest["/api/events/ingest (Event Semantic Router)"]
+        Ingest["/api/events/ingest (Semantic Router)"]
         Actions["/api/actions (HITL Gateway)"]
-        WSHub["WebSocket Broadcast Hub & Redis Pub/Sub"]
+        WSHub["WebSocket Hub & Redis Pub/Sub"]
         GraphEngine["NetworkX DAG & Risk Engine"]
     end
 
     subgraph Storage ["Persistence Layer"]
-        PG[("PostgreSQL + pgvector")]
-        Redis[("Redis Event Queue")]
+        PG[("PostgreSQL 16 + pgvector")]
+        Redis[("Redis 7")]
     end
 
     Canvas <-->|REST & WS| WSHub
@@ -36,144 +59,76 @@ flowchart TD
     Ingest -->|Vector Similarity| GraphEngine
     GraphEngine -->|Descendants & Delays| WSHub
     GraphEngine -->|Draft Actions| Actions
-    Actions -->|Audit & State Update| PG
+    Actions -->|Audit & State| PG
     WSHub <--> Redis
+```
+
+| Layer | Technologies |
+| :--- | :--- |
+| **Frontend** | Next.js 14, React 18, TypeScript, Tailwind CSS, `@xyflow/react`, `lucide-react` |
+| **Backend** | Python 3, FastAPI, Uvicorn, SQLAlchemy (Async), NetworkX, WebSockets, `numpy` |
+| **Data & Messaging** | PostgreSQL 16 (`pgvector/pgvector:pg16`), Redis 7 (`redis:7-alpine`), `asyncpg` / `aiosqlite` |
+
+---
+
+## Project Structure
+
+```text
+ai-operating-system-for-teams/
+├── backend/
+│   ├── app/
+│   │   ├── ai/                 # decomposer.py, embeddings.py, event_analyzer.py
+│   │   ├── graph/              # NetworkX DAG engine & auto-layout
+│   │   ├── models/             # workspace, task, event, action ORM models
+│   │   ├── routers/            # decompose, events, graph, actions, seed APIs
+│   │   ├── schemas/            # Pydantic request/response models
+│   │   ├── services/           # Business logic services
+│   │   └── websockets/         # Real-time ConnectionManager
+│   ├── tests/test_engine.py    # Graph engine tests
+│   ├── Dockerfile
+│   ├── main.py                 # FastAPI server entry point (port 8000)
+│   └── requirements.txt
+├── frontend/
+│   ├── src/
+│   │   ├── app/                # Next.js App Router pages & layout
+│   │   ├── components/         # canvas/ (GraphCanvas, TaskNode) & panels/ (HITL drawer)
+│   │   └── hooks/              # useWorkspaceSocket.ts
+│   └── package.json            # Next.js dev/build scripts (port 3000)
+├── docker-compose.yml          # PostgreSQL (pgvector) & Redis services
+└── start.sh                    # Full-stack local startup script
 ```
 
 ---
 
-## 🚀 Key Modules & Capabilities
-
-### 1. Unstructured Brief Decomposition (`/api/decompose`)
-- Ingests raw markdown, PRD drafts, feature specs, or meeting transcripts.
-- Deconstructs content into concrete work items across four core disciplines: **Engineering**, **Product**, **Design**, and **Marketing**.
-- Automatically establishes directed edges (`source_task_id -> target_task_id`) along with explicit dependency reasoning.
-- Validates graph acyclicity (`networkx.is_directed_acyclic_graph`) and assigns 2D canvas coordinates using hierarchical DAG topological layering.
-
-### 2. Workspace Semantic Index & Event Ingestion (`/api/events/ingest`)
-- Vectors workspace task titles and descriptions.
-- When team updates or chat messages arrive (e.g., *"Auth migration delayed by 3 days due to OAuth credential refresh"*), the system uses semantic retrieval to pin the exact task node.
-- Extracts delay magnitude, severity, and blocker flags.
-
-### 3. Downstream Dependency Risk Propagation
-- Employs `networkx.descendants()` to traverse transitive dependencies.
-- When a node is flagged `blocked` or `at_risk`, the delay propagates downstream:
-  $$\text{Cumulative Delay}(\text{child}) = \max_{\text{parents}}(\text{Delay}(\text{parent})) + \text{Local Delay}$$
-- Recomputes critical paths and pushes live status cascades to all connected clients over WebSockets.
-
-### 4. Human-in-the-Loop (HITL) Action Approval Gateway
-- AI agents do **not** mutate deadlines or external systems autonomously.
-- Proposes structured `AgentAction` drafts (e.g., *"Shift Mobile Launch by 3 days"*, *"Notify Design Lead of blocker"*).
-- Exposes `/api/actions/{id}/approve` and `/api/actions/{id}/reject` with full audit logs tracking actor, timestamp, and delta.
-
-### 5. Neo-Brutalist Modern DevTool UI
-- High-contrast, sharp visual canvas with custom `@xyflow/react` task nodes.
-- Color-coded status badges:
-  - 🟢 **On Track** (Green)
-  - 🟡 **At Risk** (Yellow / Amber)
-  - 🔴 **Blocked** (Red)
-  - 🔵 **Completed** (Blue)
-- Interactive mock chat simulator allowing live injection of delays and blockers to observe real-time visual cascades.
-
----
-
-## 🛠 Tech Stack
-
-| Tier | Technologies |
-|---|---|
-| **Frontend** | Next.js 14+ (App Router), TypeScript, Tailwind CSS, Lucide React, `@xyflow/react` |
-| **Backend** | Python 3.11+, FastAPI, Pydantic v2, Uvicorn, WebSockets |
-| **Graph Engine** | NetworkX (DAG topological sorting, cycle detection, descendant traversal) |
-| **Data & Vectors** | PostgreSQL 16 with `pgvector`, SQLAlchemy 2.0 (with SQLite zero-config fallback) |
-| **Real-time Queue**| WebSockets Connection Manager, Redis 7 (Pub/Sub) |
-| **AI / Parsing** | Pydantic JSON Structured Output & Semantic Embedding Engine |
-
----
-
-## ⚡ Quickstart Guide
+## Getting Started / Local Setup
 
 ### Prerequisites
-- Python 3.10+
-- Node.js 18+ (Node 20+ recommended)
-- Docker & Docker Compose (optional, for PostgreSQL/Redis)
+- **Docker** (for PostgreSQL + `pgvector` and Redis)
+- **Python 3.10+** and **Node.js 20+**
 
-### Option 1: One-Click Startup Script
+### 1. Start Infrastructure (PostgreSQL + Redis)
+
 ```bash
-# Clone the repository
-git clone <repo-url>
-cd "OS TEAMS"
+git clone https://github.com/bishalsarkar246800-spec/ai-operating-system-for-teams.git
+cd ai-operating-system-for-teams
+docker compose up -d
+```
 
-# Run the unified start script (sets up virtualenv, installs frontend deps, starts both)
+### 2. Launch Backend & Frontend (One Command)
+
+```bash
 chmod +x start.sh
 ./start.sh
 ```
 
-### Option 2: Docker Compose (Infrastructure)
-```bash
-# Start PostgreSQL (pgvector) and Redis
-docker compose up -d
+`start.sh` creates `backend/.venv`, installs `backend/requirements.txt` and `frontend/node_modules`, starts the FastAPI backend on **port 8000**, and starts the Next.js frontend on **port 3000**.
 
-# Verify healthy containers
-docker compose ps
-```
-
-### Option 3: Manual Step-by-Step
-
-#### 1. Backend Setup
-```bash
-cd backend
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-
-# Run FastAPI server on port 8000
-python3 main.py
-```
-Backend API will be available at: `http://localhost:8000` (Swagger docs at `/docs`)
-
-#### 2. Frontend Setup
-```bash
-cd frontend
-npm install
-npm run dev
-```
-Frontend UI will be accessible at: `http://localhost:3000`
+- **Web App:** [http://localhost:3000](http://localhost:3000)
+- **API Docs:** [http://localhost:8000/docs](http://localhost:8000/docs)
 
 ---
 
-## 📡 API Reference
+## Author
 
-### Core Endpoints
-
-| Method | Endpoint | Description |
-|---|---|---|
-| `POST` | `/api/decompose` | Ingests raw brief markdown and returns nodes + edges |
-| `POST` | `/api/events/ingest` | Ingests team chat / event and triggers risk propagation |
-| `GET` | `/api/graph/{workspace_id}` | Fetches current DAG state, nodes, edges, and metrics |
-| `POST` | `/api/graph/{workspace_id}/node` | Manually updates task status or parameters |
-| `GET` | `/api/actions` | Lists pending and audited agent actions |
-| `POST` | `/api/actions/{id}/approve` | Approves agent recommendation and updates graph |
-| `POST` | `/api/actions/{id}/reject` | Dismisses agent recommendation |
-| `POST` | `/api/seed` | Pre-populates a rich demo workspace with 8 connected tasks |
-| `WS` | `/ws/{workspace_id}` | Real-time WebSocket connection for graph and activity sync |
-
----
-
-## 🔒 Environment Variables
-
-### Backend (`backend/.env`)
-```env
-PORT=8000
-HOST=0.0.0.0
-DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/ai_teams_os
-# If DATABASE_URL is not provided or postgres is offline, defaults seamlessly to sqlite+aiosqlite:///./ai_teams.db
-REDIS_URL=redis://localhost:6379/0
-OPENAI_API_KEY=your_key_here  # Optional; heuristic fallback operates with full fidelity
-GEMINI_API_KEY=your_key_here  # Optional
-```
-
-### Frontend (`frontend/.env.local`)
-```env
-NEXT_PUBLIC_API_URL=http://localhost:8000
-NEXT_PUBLIC_WS_URL=ws://localhost:8000
-```
+**Bishal Sarkar**  
+GitHub: [@bishalsarkar246800-spec](https://github.com/bishalsarkar246800-spec)
